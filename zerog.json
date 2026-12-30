@@ -1,0 +1,99 @@
+{
+  "format": 12,
+  "name": "Stream to NVR",
+  "modules": [
+    {
+      "id": "zerog-stream-to-nvr",
+      "name": "Stream to NVR",
+      "version": "0.1.0",
+      "author": "Zikeji",
+      "description": "WIP",
+      "notes": "WIP",
+      "experimental": true,
+      "settings": [
+        {
+          "id": "stream",
+          "type": "toggle",
+          "label": "Stream while parked",
+          "default": true
+        },
+        {
+          "id": "password",
+          "type": "secret",
+          "label": "Stream password",
+          "description": "Use the same password as STREAM_PASSWORD in the backend. The username is comma.",
+          "default": ""
+        }
+      ],
+      "port": {
+        "platforms": [],
+        "dashcam": false,
+        "firmware": {},
+        "extension": {
+          "version": 1,
+          "access": [
+            "display",
+            "driving",
+            "hardware",
+            "network",
+            "python",
+            "vehicle"
+          ],
+          "bindings": {
+            "openpilot.system.webrtc.webrtcd:schedule_teardown": {
+              "handler": "hold_open",
+              "when": "stream"
+            }
+          },
+          "service": {
+            "events": [
+              "startup",
+              "tick"
+            ],
+            "mode": "parked",
+            "period": 5,
+            "when": "stream"
+          },
+          "views": [
+            {
+              "id": "status",
+              "surface": "galaxy",
+              "title": "Stream to NVR",
+              "key": "status",
+              "when": "stream"
+            },
+            {
+              "id": "corners",
+              "surface": "galaxy",
+              "title": "ROAD_CORNERS for the backend",
+              "key": "corners",
+              "when": "stream"
+            }
+          ]
+        }
+      },
+      "files": [
+        {
+          "path": "extension/geometry.py",
+          "size": 764,
+          "sha256": "fe52fffdf14c150dbd243ca38e6022fb5e1a9da9f3258af78f20ce7d838d7007"
+        },
+        {
+          "path": "extension/hooks.py",
+          "size": 455,
+          "sha256": "8d0fa7e5c27615ec426b67a9680d08eb21eee7930f3394eab1a9359f123bc66c"
+        },
+        {
+          "path": "extension/rtsp.py",
+          "size": 6662,
+          "sha256": "2d172f52b7fd1d7edd1ad8e6145fcd11559828a7d2ace85d34d181f69ea35494"
+        },
+        {
+          "path": "extension/service.py",
+          "size": 2872,
+          "sha256": "bf07b1f6b2356314160113dc83500be650f1e7e069f9544e0434b6b4f816bdb3"
+        }
+      ]
+    }
+  ]
+}

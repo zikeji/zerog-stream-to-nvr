@@ -1,0 +1,41 @@
+{
+  "id": "zerog-stream-to-nvr",
+  "name": "Stream to NVR",
+  "version": "0.1.0",
+  "author": "Zikeji",
+  "description": "WIP",
+  "notes": "WIP",
+  "experimental": true,
+  "settings": [
+    {
+      "id": "stream",
+      "type": "toggle",
+      "label": "Stream while parked",
+      "default": true
+    },
+    {
+      "id": "password",
+      "type": "secret",
+      "label": "Stream password",
+      "description": "Use the same password as STREAM_PASSWORD in the backend. The username is comma.",
+      "default": ""
+    }
+  ],
+  "extension": {
+    "version": 1,
+    "access": ["display", "driving", "hardware", "network", "python", "vehicle"],
+    "bindings": {
+      "openpilot.system.webrtc.webrtcd:schedule_teardown": {"handler": "hold_open", "when": "stream"}
+    },
+    "service": {
+      "events": ["startup", "tick"],
+      "mode": "parked",
+      "period": 5,
+      "when": "stream"
+    },
+    "views": [
+      {"id": "status", "surface": "galaxy", "title": "Stream to NVR", "key": "status", "when": "stream"},
+      {"id": "corners", "surface": "galaxy", "title": "ROAD_CORNERS for the backend", "key": "corners", "when": "stream"}
+    ]
+  }
+}

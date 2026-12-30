@@ -1,0 +1,73 @@
+name: "zerog-stream-to-nvr-${COMMA_NUMBER:-1}"
+
+x-container: &container
+  image: ghcr.io/zikeji/zerog-stream-to-nvr:latest
+  restart: unless-stopped
+
+x-stream: &stream
+  COMMA_NUMBER: "${COMMA_NUMBER:-1}"
+  STREAM_WIDTH: "${STREAM_WIDTH:-1280}"
+  STITCH_HEIGHT: "${STITCH_HEIGHT:-2160}"
+  STITCH_BITRATE: "${STITCH_BITRATE:-8000}"
+
+services:
+  video:
+    <<: *container
+    networks: [backend]
+    environment:
+      <<: *stream
+      CAMERAS: "${COMPOSE_PROFILES:-}"
+      STREAM_PASSWORD: "${STREAM_PASSWORD:?}"
+      COMMA_IP: "${COMMA_IP:?}"
+      ROAD_CORNERS: "${ROAD_CORNERS:-}"
+      ROAD_NUDGE: "${ROAD_NUDGE:-0 0}"
+
+  driver:
+    <<: *container
+    profiles: [DRIVER_CAMERA]
+    command: [/camera.sh, driver]
+    depends_on: [video]
+    environment: {<<: *stream, ADDRESS: "${DRIVER_IP:?}"}
+    networks:
+      backend:
+      lan: {ipv4_address: "${DRIVER_IP:?}", mac_address: "02:c0:33:a0:0${COMMA_NUMBER:-1}:01"}
+
+  road:
+    <<: *container
+    profiles: [ROAD_CAMERA]
+    command: [/camera.sh, road]
+    depends_on: [video]
+    environment: {<<: *stream, ADDRESS: "${ROAD_IP:?}"}
+    networks:
+      backend:
+      lan: {ipv4_address: "${ROAD_IP:?}", mac_address: "02:c0:33:a0:0${COMMA_NUMBER:-1}:02"}
+
+  wide:
+    <<: *container
+    profiles: [WIDE_CAMERA]
+    command: [/camera.sh, wide]
+    depends_on: [video]
+    environment: {<<: *stream, ADDRESS: "${WIDE_IP:?}"}
+    networks:
+      backend:
+      lan: {ipv4_address: "${WIDE_IP:?}", mac_address: "02:c0:33:a0:0${COMMA_NUMBER:-1}:03"}
+
+  stitched:
+    <<: *container
+    profiles: [STITCHED_WIDE_ROAD_CAMERA]
+    command: [/camera.sh, stitched]
+    depends_on: [video]
+    environment: {<<: *stream, ADDRESS: "${STITCHED_IP:?}"}
+    networks:
+      backend:
+      lan: {ipv4_address: "${STITCHED_IP:?}", mac_address: "02:c0:33:a0:0${COMMA_NUMBER:-1}:04"}
+
+networks:
+  backend:
+  lan:
+    name: "zerog-stream-to-nvr-${LAN_INTERFACE:?}"
+    driver: macvlan
+    driver_opts: {parent: "${LAN_INTERFACE:?}"}
+    ipam:
+      config:
+        - {subnet: "${LAN_SUBNET:?}", gateway: "${LAN_GATEWAY:?}"}
