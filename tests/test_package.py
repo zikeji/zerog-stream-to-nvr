@@ -66,7 +66,7 @@ class RtspTest(unittest.TestCase):
     cls.raw, cls.frames = encode()
 
   def serve(self, frames):
-    server = rtsp.Server(("127.0.0.1", 0), {"road": lambda: iter(frames)})
+    server = rtsp.Server(("127.0.0.1", 0), {"road": lambda: iter(frames)}, {"road": lambda: "0.1 0.2"})
     server.password = PASSWORD
     threading.Thread(target=server.serve_forever, daemon=True).start()
     self.addCleanup(server.server_close)
@@ -83,6 +83,11 @@ class RtspTest(unittest.TestCase):
     self.assertGreater(max(len(frame.data) for frame in self.frames), rtsp.MAX_PAYLOAD)
     self.assertEqual(errors, "")
     self.assertEqual(received, expected)
+
+  def test_title_reaches_the_backend(self):
+    url = f"rtsp://comma:{PASSWORD}@127.0.0.1:{self.serve(self.frames).server_address[1]}/road"
+    title = run("ffprobe", "-v", "error", "-rtsp_transport", "tcp", "-show_entries", "format_tags=title", "-of", "default=nw=1:nk=1", url)
+    self.assertEqual(title.stdout.decode().strip(), "0.1 0.2")
 
   def test_waits_for_a_keyframe_after_a_gap(self):
     expected, _ = frame_hashes("-f", "h264", "-i", self.write(self.raw))
@@ -164,14 +169,20 @@ class ServiceTest(unittest.TestCase):
     self.tunnel.error = "connection refused"
     self.assertEqual(self.tick(), ("connection refused", False))
 
-  def test_reports_road_corners(self):
-    self.assertEqual(service.handle("tick", {}, self.context)["corners"], "Waiting for calibration")
+  def test_sends_road_corners(self):
+    camera = messaging.new_message("narrowRoadCameraState")
+    camera.narrowRoadCameraState.sensor = "os04c10"
     saved = messaging.new_message("extrinsicsCalibration")
     saved.extrinsicsCalibration.wideFromDeviceEuler = [0.0, -0.02, 0.0]
-    put_cache(FakeParams(), "CalibrationParams", saved, block=True)
-    corners = service.handle("tick", {}, self.context)["corners"]
-    self.assertEqual(corners, geometry.road_corners(DEVICE_CAMERAS["mici", "os04c10"], [0.0, -0.02, 0.0]))
-    self.assertLessEqual(len(corners), 128)
+    expected = DEVICE_CAMERAS["mici", "os04c10"]
+    with mock.patch.object(service.HARDWARE, "get_device_type", return_value="mici"), mock.patch.object(service.messaging, "sub_sock"), \
+         mock.patch.object(service.messaging, "recv_one", return_value=camera) as received:
+      self.assertEqual(service.corners(FakeParams()), geometry.road_corners(expected, [0.0, 0.0, 0.0]))
+      put_cache(FakeParams(), "CalibrationParams", saved, block=True)
+      self.assertEqual(service.corners(FakeParams()), geometry.road_corners(expected, [0.0, -0.02, 0.0]))
+      received.return_value = None
+      with self.assertRaises(TimeoutError):
+        service.corners(FakeParams())
 
   def test_cameras_stay_off(self):
     cases = {

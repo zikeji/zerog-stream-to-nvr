@@ -40,9 +40,6 @@ done
 case "$STREAM_PASSWORD" in
   '' | *[!A-Za-z0-9]*) fail "STREAM_PASSWORD needs letters and numbers only" ;;
 esac
-if enabled STITCHED_WIDE_ROAD_CAMERA && [ "$(echo "$ROAD_CORNERS" | wc -w)" -ne 8 ]; then
-  fail "ROAD_CORNERS needs 8 numbers"
-fi
 
 config=$(mktemp)
 {

@@ -5,7 +5,7 @@
     {
       "id": "zerog-stream-to-nvr",
       "name": "Stream to NVR",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "author": "Zikeji",
       "description": "WIP",
       "notes": "WIP",
@@ -74,13 +74,6 @@
               "title": "Stream to NVR",
               "key": "status",
               "when": "stream"
-            },
-            {
-              "id": "corners",
-              "surface": "galaxy",
-              "title": "ROAD_CORNERS for the backend",
-              "key": "corners",
-              "when": "stream"
             }
           ]
         }
@@ -98,13 +91,13 @@
         },
         {
           "path": "extension/rtsp.py",
-          "size": 6662,
-          "sha256": "2d172f52b7fd1d7edd1ad8e6145fcd11559828a7d2ace85d34d181f69ea35494"
+          "size": 6779,
+          "sha256": "a34aeec512113bb41079670f118ae4045b23ac3a46f3e34f37b7e4489c2f97af"
         },
         {
           "path": "extension/service.py",
-          "size": 3905,
-          "sha256": "101543fec10a5aef812a494b06259c09ac233ad5faba8d35cc7993feba8fc55f"
+          "size": 4124,
+          "sha256": "e58ac04a5b72acb7e29d48f65a572b7fc95a8c98c462c986de86d6d9db77b596"
         },
         {
           "path": "extension/tunnel.py",

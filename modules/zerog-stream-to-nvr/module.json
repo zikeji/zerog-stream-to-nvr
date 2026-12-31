@@ -1,7 +1,7 @@
 {
   "id": "zerog-stream-to-nvr",
   "name": "Stream to NVR",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "author": "Zikeji",
   "description": "WIP",
   "notes": "WIP",
@@ -48,8 +48,7 @@
       "when": "stream"
     },
     "views": [
-      {"id": "status", "surface": "galaxy", "title": "Stream to NVR", "key": "status", "when": "stream"},
-      {"id": "corners", "surface": "galaxy", "title": "ROAD_CORNERS for the backend", "key": "corners", "when": "stream"}
+      {"id": "status", "surface": "galaxy", "title": "Stream to NVR", "key": "status", "when": "stream"}
     ]
   }
 }

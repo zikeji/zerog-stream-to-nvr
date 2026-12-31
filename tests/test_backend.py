@@ -10,7 +10,7 @@ STITCHED = "STITCHED_WIDE_ROAD_CAMERA"
 
 
 def start(cameras, **changes):
-  env = {"PATH": os.environ["PATH"], "CAMERAS": cameras, "STREAM_PASSWORD": "abc123", "ROAD_CORNERS": "0 0 1 0 0 1 1 1", **changes}
+  env = {"PATH": os.environ["PATH"], "CAMERAS": cameras, "STREAM_PASSWORD": "abc123", **changes}
   return subprocess.run(["sh", BACKEND / "start.sh", "cat"], env=env, capture_output=True, text=True, check=False)
 
 
@@ -39,14 +39,12 @@ class SelectionTest(unittest.TestCase):
       "without spaces": start("ROAD_CAMERA, WIDE_CAMERA"),
       "Unknown camera FRONT_CAMERA": start("FRONT_CAMERA"),
       "letters and numbers": start("ROAD_CAMERA", STREAM_PASSWORD='a"b'),
-      "8 numbers": start(STITCHED, ROAD_CORNERS="0 0 1"),
     }
     for message, result in cases.items():
       with self.subTest(message):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(message, result.stderr)
         self.assertEqual(result.stdout, "")
-    self.assertEqual(start("ROAD_CAMERA", ROAD_CORNERS="").returncode, 0)
 
 
 class CameraTest(unittest.TestCase):

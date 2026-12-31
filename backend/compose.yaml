@@ -27,7 +27,6 @@ services:
       <<: *stream
       CAMERAS: "${COMPOSE_PROFILES:-}"
       STREAM_PASSWORD: "${STREAM_PASSWORD:?}"
-      ROAD_CORNERS: "${ROAD_CORNERS:-}"
       ROAD_NUDGE: "${ROAD_NUDGE:-0 0}"
 
   driver:
