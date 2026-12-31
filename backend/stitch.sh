@@ -23,6 +23,6 @@ graph=$(echo "$corners" | awk -v H="$STITCH_HEIGHT" -v nudge="$ROAD_NUDGE" '
   }')
 
 input="$open -i rtsp://127.0.0.1:$RTSP_PORT"
-exec ffmpeg -hide_banner -loglevel warning $input/feed-wide $input/feed-road -filter_complex "$graph" -map '[out]' -fps_mode vfr -enc_time_base 1/90000 \
+exec ffmpeg -hide_banner -loglevel warning $input/wide $input/road -filter_complex "$graph" -map '[out]' -fps_mode vfr -enc_time_base 1/90000 \
   -c:v libx264 -preset veryfast -crf 23 -maxrate "${STITCH_BITRATE}k" -bufsize "${STITCH_BITRATE}k" -g 40 -bf 0 -x264-params fps=20 \
   -f rtsp -rtsp_transport tcp "rtsp://127.0.0.1:$RTSP_PORT/stitched"

@@ -1,7 +1,7 @@
 {
   "id": "zerog-stream-to-nvr",
   "name": "Stream to NVR",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "author": "Zikeji",
   "description": "WIP",
   "notes": "WIP",
@@ -10,7 +10,7 @@
     {
       "id": "stream",
       "type": "toggle",
-      "label": "Stream while parked",
+      "label": "Stream cameras",
       "default": true
     },
     {
@@ -28,6 +28,13 @@
       "default": ""
     },
     {
+      "id": "driving",
+      "type": "toggle",
+      "label": "Stream while driving",
+      "description": "Adds encoding work on the comma during drives. Turn it off if you see new alerts or dropped frames.",
+      "default": false
+    },
+    {
       "id": "cellular",
       "type": "toggle",
       "label": "Stream over cellular",
@@ -43,7 +50,7 @@
     },
     "service": {
       "events": ["startup", "tick"],
-      "mode": "parked",
+      "mode": "always",
       "period": 5,
       "when": "stream"
     },

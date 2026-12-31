@@ -21,8 +21,8 @@ class SelectionTest(unittest.TestCase):
       "ROAD_CAMERA": ({"road"}, {"road"}),
       "WIDE_CAMERA": ({"wide"}, {"wide"}),
       "ROAD_CAMERA,WIDE_CAMERA,DRIVER_CAMERA": ({"road", "wide", "driver"}, {"road", "wide", "driver"}),
-      STITCHED: ({"road", "wide"}, {"wide", "stitched"}),
-      f"{STITCHED},DRIVER_CAMERA": ({"road", "wide", "driver"}, {"wide", "stitched", "driver"}),
+      STITCHED: ({"road", "wide"}, {"road", "wide", "stitched"}),
+      f"{STITCHED},DRIVER_CAMERA": ({"road", "wide", "driver"}, {"road", "wide", "stitched", "driver"}),
       f"{STITCHED},WIDE_CAMERA,ROAD_CAMERA,DRIVER_CAMERA": ({"road", "wide", "driver"}, {"road", "wide", "stitched", "driver"}),
     }
     for cameras, (feeds, exposed) in cases.items():
@@ -30,7 +30,7 @@ class SelectionTest(unittest.TestCase):
         config = start(cameras).stdout
         self.assertEqual(sorted(re.findall(r'"rtsp://comma:abc123@tunnel:8554/(\w+)"', config)), sorted(feeds))
         paths = re.findall(r"^  ([\w-]+):$", config.partition("\npaths:\n")[2], re.MULTILINE)
-        self.assertEqual(sorted(paths), sorted({f"feed-{name}" for name in feeds} | exposed))
+        self.assertEqual(sorted(paths), sorted(exposed))
         self.assertEqual("stitch.sh" in config, STITCHED in cameras)
 
   def test_refuses_bad_settings(self):

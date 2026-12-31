@@ -31,6 +31,21 @@ onvif:
     $low
 EOF
 
+camera=$1
 shift
-[ $# -gt 0 ] || set -- node main.js
-exec "$@" "$config"
+[ $# -eq 0 ] || exec "$@" "$config"
+
+login=$(printf 'comma:%s' "$STREAM_PASSWORD" | base64 | tr -d '\n')
+online() {
+  wget -q -T 5 -O - --header "Authorization: Basic $login" "http://video:9997/v3/paths/get/$camera" 2> /dev/null | grep -q '"ready":true'
+}
+
+trap 'exit 0' TERM INT
+while true; do
+  until online; do sleep 2; done
+  node main.js "$config" &
+  while online; do sleep 2; done
+  echo "zerog-stream-to-nvr: $name is offline"
+  kill $!
+  wait $! || true
+done

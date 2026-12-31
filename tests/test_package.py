@@ -122,7 +122,7 @@ class ServiceTest(unittest.TestCase):
     server = SimpleNamespace(password=None, viewers=set(), last_request=time.monotonic())
     self.tunnel = SimpleNamespace(error=None, run=mock.Mock())
     self.context = SimpleNamespace(params=FakeParams(), sm=sm, server=server, tunnel=self.tunnel, secret=lambda key: PASSWORD,
-                                   settings={"server": "home.example:7001", "cellular": False})
+                                   settings={"server": "home.example:7001", "cellular": False, "driving": False})
     lease = mock.patch.object(service.camera_request, "request")
     self.lease = lease.start()
     self.addCleanup(lease.stop)
@@ -137,6 +137,12 @@ class ServiceTest(unittest.TestCase):
     self.assertEqual(self.tick(), ("Sending 0 streams", True))
     self.assertEqual(FakeParams.values["LivestreamEncoderBitrate"], service.BITRATE)
     self.tunnel.run.assert_called_once_with(tunnel.tunnel_config("home.example:7001", PASSWORD, service.PORT))
+
+  def test_drives_only_when_allowed(self):
+    self.device.started = self.panda.ignitionLine = True
+    self.assertEqual(self.tick(), ("Paused while the car is on", False))
+    self.context.settings["driving"] = True
+    self.assertEqual(self.tick(), ("Sending 0 streams", True))
 
   def on_cellular(self, *, allowed=True, metered=False, status=(True, False)):
     self.setUp()

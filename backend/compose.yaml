@@ -6,6 +6,7 @@ x-container: &container
 
 x-stream: &stream
   COMMA_NUMBER: "${COMMA_NUMBER:-1}"
+  STREAM_PASSWORD: "${STREAM_PASSWORD:?}"
   STREAM_WIDTH: "${STREAM_WIDTH:-1280}"
   STITCH_HEIGHT: "${STITCH_HEIGHT:-2160}"
   STITCH_BITRATE: "${STITCH_BITRATE:-8000}"
@@ -26,7 +27,6 @@ services:
     environment:
       <<: *stream
       CAMERAS: "${COMPOSE_PROFILES:-}"
-      STREAM_PASSWORD: "${STREAM_PASSWORD:?}"
       ROAD_NUDGE: "${ROAD_NUDGE:-0 0}"
 
   driver:

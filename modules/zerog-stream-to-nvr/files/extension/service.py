@@ -41,15 +41,15 @@ def on_cellular(sm):
   return str(sm["deviceState"].networkType).startswith("cell")
 
 
-def blocker(sm, params, cellular_allowed):
+def blocker(sm, params, settings):
   sm.update(0)
   if not sm.all_checks(VEHICLE_STATE):
     return "Waiting for the comma"
-  if sm["deviceState"].started or any(panda.ignitionLine or panda.ignitionCan for panda in sm["pandaStates"]):
+  if not settings["driving"] and (sm["deviceState"].started or any(panda.ignitionLine or panda.ignitionCan for panda in sm["pandaStates"])):
     return "Paused while the car is on"
   if not on_cellular(sm):
     return None if unmetered(sm["deviceState"]) else "Waiting for unmetered Wi-Fi"
-  if not cellular_allowed:
+  if not settings["cellular"]:
     return "Waiting for Wi-Fi"
   online, prime = network_status(sm["deviceState"])
   if prime:
@@ -99,7 +99,7 @@ def handle(event, data, context):
   elif config is None:
     reason = "Set the backend address in Settings"
   else:
-    reason = blocker(context.sm, context.params, context.settings["cellular"])
+    reason = blocker(context.sm, context.params, context.settings)
   context.tunnel.run(None if reason else config)
   if reason:
     return {"status": reason}

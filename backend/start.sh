@@ -15,16 +15,8 @@ enabled() {
 
 feed() {
   cat <<EOF
-  feed-$1:
-    source: "rtsp://comma:$STREAM_PASSWORD@tunnel:8554/$1"
-EOF
-}
-
-camera() {
-  cat <<EOF
   $1:
-    source: rtsp://127.0.0.1:8554/feed-$1
-    alwaysAvailable: yes
+    source: "rtsp://comma:$STREAM_PASSWORD@tunnel:8554/$1"
 EOF
 }
 
@@ -48,12 +40,14 @@ rtmp: no
 hls: no
 webrtc: no
 srt: no
+api: yes
 rtspTransports: [tcp]
 authInternalUsers:
   - user: comma
     pass: "$STREAM_PASSWORD"
     permissions:
       - action: read
+      - action: api
   - user: any
     ips: ["127.0.0.1"]
     permissions:
@@ -61,32 +55,23 @@ authInternalUsers:
       - action: publish
 pathDefaults:
   rtspTransport: tcp
-  alwaysAvailableTracks:
-    - codec: H264
 paths:
 EOF
   if enabled DRIVER_CAMERA; then
     feed driver
-    camera driver
   fi
-  if enabled ROAD_CAMERA; then
+  if enabled ROAD_CAMERA || enabled STITCHED_WIDE_ROAD_CAMERA; then
     feed road
-    camera road
-  elif enabled STITCHED_WIDE_ROAD_CAMERA; then
-    feed road
+  fi
+  if enabled WIDE_CAMERA || enabled STITCHED_WIDE_ROAD_CAMERA; then
+    feed wide
   fi
   if enabled STITCHED_WIDE_ROAD_CAMERA; then
-    feed wide
     cat <<EOF
     runOnReady: sh /stitch.sh
     runOnReadyRestart: yes
   stitched:
-    alwaysAvailable: yes
 EOF
-    camera wide
-  elif enabled WIDE_CAMERA; then
-    feed wide
-    camera wide
   fi
 } > "$config"
 

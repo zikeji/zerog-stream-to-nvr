@@ -5,7 +5,7 @@
     {
       "id": "zerog-stream-to-nvr",
       "name": "Stream to NVR",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "author": "Zikeji",
       "description": "WIP",
       "notes": "WIP",
@@ -14,7 +14,7 @@
         {
           "id": "stream",
           "type": "toggle",
-          "label": "Stream while parked",
+          "label": "Stream cameras",
           "default": true
         },
         {
@@ -30,6 +30,13 @@
           "label": "Stream password",
           "description": "Use the same password as STREAM_PASSWORD in the backend. The username is comma.",
           "default": ""
+        },
+        {
+          "id": "driving",
+          "type": "toggle",
+          "label": "Stream while driving",
+          "description": "Adds encoding work on the comma during drives. Turn it off if you see new alerts or dropped frames.",
+          "default": false
         },
         {
           "id": "cellular",
@@ -63,7 +70,7 @@
               "startup",
               "tick"
             ],
-            "mode": "parked",
+            "mode": "always",
             "period": 5,
             "when": "stream"
           },
@@ -96,8 +103,8 @@
         },
         {
           "path": "extension/service.py",
-          "size": 4124,
-          "sha256": "e58ac04a5b72acb7e29d48f65a572b7fc95a8c98c462c986de86d6d9db77b596"
+          "size": 4138,
+          "sha256": "746c15941b19ecab6dcdc53636b82f753fe1cd98006b91e427a938b151d1cde9"
         },
         {
           "path": "extension/tunnel.py",
