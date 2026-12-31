@@ -27,15 +27,24 @@ shift
 [ $# -eq 0 ] || exec "$@" "$config"
 
 login=$(printf 'comma:%s' "$STREAM_PASSWORD" | base64 | tr -d '\n')
-online() {
-  wget -q -T 5 -O - --header "Authorization: Basic $login" "http://video:9997/v3/paths/get/$camera" 2> /dev/null | grep -q '"ready":true'
+tracks() {
+  case "$(wget -q -T 5 -O - --header "Authorization: Basic $login" "http://video:9997/v3/paths/get/$camera" 2> /dev/null)" in
+    *'"ready":true'*'"MPEG-4 Audio"'*) echo audio ;;
+    *'"ready":true'*) echo video ;;
+    *) echo none ;;
+  esac
 }
 
 trap 'exit 0' TERM INT
 while true; do
-  until online; do sleep 2; done
+  TRACKS=$(tracks)
+  if [ "$TRACKS" = none ]; then
+    sleep 2
+    continue
+  fi
+  export TRACKS
   node main.js "$config" &
-  while online; do sleep 2; done
+  while [ "$(tracks)" = "$TRACKS" ]; do sleep 2; done
   echo "zerog-stream-to-nvr: $name is offline"
   kill $!
   wait $! || true

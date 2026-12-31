@@ -1,11 +1,12 @@
 {
   "id": "zerog-stream-to-nvr",
   "name": "Stream to NVR",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "author": "Zikeji",
-  "description": "WIP",
-  "notes": "WIP",
+  "description": "Streams your comma's cameras to UniFi Protect (or an ONVIF-compatible NVR). Needs a Docker backend at home, see the repo for setup.",
+  "notes": "First release. Driver, road and wide cameras, with optional cabin audio.",
   "experimental": true,
+  "pictures": ["pictures/protect.jpg"],
   "settings": [
     {
       "id": "stream",
@@ -26,6 +27,13 @@
       "label": "Stream password",
       "description": "Use the same password as STREAM_PASSWORD in the backend. The username is comma.",
       "default": ""
+    },
+    {
+      "id": "audio",
+      "type": "toggle",
+      "label": "Stream cabin audio",
+      "description": "Adds the comma's microphone to the driver camera, including while parked. Microphone Recording has to be on in the comma's settings too. Turning that off stops the audio within seconds. Restart the comma after changing this toggle.",
+      "default": false
     },
     {
       "id": "driving",

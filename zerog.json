@@ -5,11 +5,14 @@
     {
       "id": "zerog-stream-to-nvr",
       "name": "Stream to NVR",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "author": "Zikeji",
-      "description": "WIP",
-      "notes": "WIP",
+      "description": "Streams your comma's cameras to UniFi Protect (or an ONVIF-compatible NVR). Needs a Docker backend at home, see the repo for setup.",
+      "notes": "First release. Driver, road and wide cameras, with optional cabin audio.",
       "experimental": true,
+      "pictures": [
+        "pictures/protect.jpg"
+      ],
       "settings": [
         {
           "id": "stream",
@@ -30,6 +33,13 @@
           "label": "Stream password",
           "description": "Use the same password as STREAM_PASSWORD in the backend. The username is comma.",
           "default": ""
+        },
+        {
+          "id": "audio",
+          "type": "toggle",
+          "label": "Stream cabin audio",
+          "description": "Adds the comma's microphone to the driver camera, including while parked. Microphone Recording has to be on in the comma's settings too. Turning that off stops the audio within seconds. Restart the comma after changing this toggle.",
+          "default": false
         },
         {
           "id": "driving",
@@ -92,19 +102,29 @@
           "sha256": "8d0fa7e5c27615ec426b67a9680d08eb21eee7930f3394eab1a9359f123bc66c"
         },
         {
+          "path": "extension/microphone.py",
+          "size": 3507,
+          "sha256": "515f450ac4d9939ea2f01ef48ade25a45b103df9b175b84575ac5194f77a54c7"
+        },
+        {
           "path": "extension/rtsp.py",
-          "size": 6662,
-          "sha256": "2d172f52b7fd1d7edd1ad8e6145fcd11559828a7d2ace85d34d181f69ea35494"
+          "size": 8283,
+          "sha256": "76ffe0ddb3845ab196e84da951172f0f0a06e6c2534468a74e38b7b0c8373966"
         },
         {
           "path": "extension/service.py",
-          "size": 3288,
-          "sha256": "06f20613144da047a0eb8ff785cabaa8d9516ccd3fb0ba53228c9f7f789cf25c"
+          "size": 3480,
+          "sha256": "ecb08eec677e1c66e76afe4054b4dc7484fe3a300a8e41cda905db7f55d0d93a"
         },
         {
           "path": "extension/tunnel.py",
           "size": 2157,
           "sha256": "aaaed545a38803931bdac8c4c5a9ab09cfeb17d37296100c96a2f414241f033c"
+        },
+        {
+          "path": "pictures/protect.jpg",
+          "size": 73351,
+          "sha256": "a117e951d6b7fe63993f03db4c5a5d0d9745ac6544ebca77f6ed66afa3e001c0"
         }
       ]
     }

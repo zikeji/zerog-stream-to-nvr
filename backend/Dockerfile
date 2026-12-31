@@ -5,6 +5,7 @@ RUN apk add --no-cache nodejs
 COPY --from=bluenviron/mediamtx:1.16.3 /mediamtx /
 COPY --from=onvif /app /onvif
 COPY schemas /onvif/schemas
+COPY audio.js /onvif/src/
 COPY start.sh camera.sh onvif.sed /
 WORKDIR /onvif
 RUN sed -i -f /onvif.sed src/onvif-server.js

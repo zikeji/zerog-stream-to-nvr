@@ -8,13 +8,15 @@ import struct
 import threading
 import time
 from base64 import b64encode
-from contextlib import suppress
+from contextlib import closing, suppress
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
 USER = "comma"
 REALM = "comma"
 PAYLOAD_TYPE = 96
+VIDEO, AUDIO = 0, 1
+AAC_16KHZ_MONO = "1408"
 MAX_PAYLOAD = 1400
 MAX_THREADS = 24
 MAX_LINE = 4096
@@ -41,22 +43,27 @@ def rtp_payloads(nal):
           for start in range(1, len(nal), size)]
 
 
-def interleaved(payloads, sequence, timestamp, ssrc):
+def interleaved(track, payloads, sequence, timestamp, ssrc):
   last = len(payloads) - 1
   return b"".join(
-    struct.pack("!cBHBBHII", b"$", 0, len(payload) + 12, 0x80, (i == last) << 7 | PAYLOAD_TYPE, (sequence + i) & 0xFFFF, timestamp, ssrc) + payload
+    struct.pack("!cBHBBHII", b"$", track * 2, len(payload) + 12, 0x80, (i == last) << 7 | PAYLOAD_TYPE + track, (sequence + i) & 0xFFFF,
+                timestamp & 0xFFFFFFFF, ssrc) + payload
     for i, payload in enumerate(payloads))
 
 
-def describe(camera, keyframe):
+def describe(camera, keyframe, audio):
   parameters = {nal[0] & 0x1F: nal for nal in nal_units(keyframe.data) if nal[0] & 0x1F in (SPS, PPS)}
   sps, pps = parameters[SPS], parameters[PPS]
+  sound = (
+    f"m=audio 0 RTP/AVP {PAYLOAD_TYPE + AUDIO}", "c=IN IP4 0.0.0.0", f"a=rtpmap:{PAYLOAD_TYPE + AUDIO} mpeg4-generic/16000/1",
+    f"a=fmtp:{PAYLOAD_TYPE + AUDIO} streamtype=5;profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config={AAC_16KHZ_MONO}",
+    f"a=control:trackID={AUDIO}") if audio else ()
   return "\r\n".join((
     "v=0", "o=- 0 0 IN IP4 0.0.0.0", f"s={camera}", "t=0 0", f"m=video 0 RTP/AVP {PAYLOAD_TYPE}", "c=IN IP4 0.0.0.0",
     f"a=rtpmap:{PAYLOAD_TYPE} H264/90000",
     f"a=fmtp:{PAYLOAD_TYPE} packetization-mode=1;profile-level-id={sps[1:4].hex()};"
     f"sprop-parameter-sets={b64encode(sps).decode()},{b64encode(pps).decode()}",
-    "a=control:trackID=0", ""))
+    f"a=control:trackID={VIDEO}", *sound, ""))
 
 
 def digest(*parts):
@@ -73,6 +80,7 @@ class Handler(socketserver.StreamRequestHandler):
     self.write_lock = threading.Lock()
     self.stopped = threading.Event()
     self.camera = None
+    self.tracks = set()
 
   def handle(self):
     with suppress(OSError, ValueError):
@@ -121,25 +129,30 @@ class Handler(socketserver.StreamRequestHandler):
     if not self.authorized(method, uri, headers):
       return self.reply("401 Unauthorized", headers, [f'WWW-Authenticate: Digest realm="{REALM}", nonce="{self.nonce}"'])
     self.server.last_request = time.monotonic()
-    camera = urlsplit(uri).path.strip("/").split("/")[0]
-    if camera not in self.server.cameras:
+    camera, _, control = urlsplit(uri).path.strip("/").partition("/")
+    audio = self.server.audio and camera in self.server.microphones
+    track = AUDIO if control == f"trackID={AUDIO}" else VIDEO
+    if camera not in self.server.cameras or track == AUDIO and not audio:
       return self.reply("404 Not Found", headers)
     session = f"Session: {self.session};timeout={self.timeout}"
     if method == "DESCRIBE":
       keyframe = next((frame for frame in self.server.cameras[camera]() if frame.keyframe), None)
       if keyframe is None:
         return self.reply("503 Service Unavailable", headers)
-      return self.reply("200 OK", headers, [f"Content-Base: {uri.rstrip('/')}/"], describe(camera, keyframe))
+      return self.reply("200 OK", headers, [f"Content-Base: {uri.rstrip('/')}/"], describe(camera, keyframe, audio))
     if method == "SETUP":
       if "RTP/AVP/TCP" not in headers.get("transport", ""):
         return self.reply("461 Unsupported Transport", headers)
       self.camera = camera
-      return self.reply("200 OK", headers, ["Transport: RTP/AVP/TCP;unicast;interleaved=0-1", session])
+      self.tracks.add(track)
+      return self.reply("200 OK", headers, [f"Transport: RTP/AVP/TCP;unicast;interleaved={track * 2}-{track * 2 + 1}", session])
     if method == "PLAY":
       if self.camera is None or self in self.server.viewers:
         return self.reply("455 Method Not Valid in This State", headers)
       self.reply("200 OK", headers, [session])
       self.server.viewers.add(self)
+      if AUDIO in self.tracks and self.server.audio:
+        threading.Thread(target=self.stream_audio, daemon=True).start()
       return threading.Thread(target=self.stream, daemon=True).start()
     if method == "TEARDOWN":
       self.reply("200 OK", headers, [session])
@@ -158,26 +171,50 @@ class Handler(socketserver.StreamRequestHandler):
           continue
         expected = frame.index + 1
         payloads = [payload for nal in nal_units(frame.data) for payload in rtp_payloads(nal)]
-        self.send(interleaved(payloads, sequence, frame.timestamp_ns * 9 // 100_000 & 0xFFFFFFFF, ssrc))
+        self.send(interleaved(VIDEO, payloads, sequence, frame.timestamp_ns * 9 // 100_000, ssrc))
         sequence += len(payloads)
     except OSError:
       pass
     finally:
       self.server.viewers.discard(self)
-      with suppress(OSError):
-        self.connection.shutdown(socket.SHUT_RDWR)
+      self.hang_up()
+
+  def stream_audio(self):
+    sequence, ssrc = 0, secrets.randbits(32)
+    with suppress(OSError), closing(self.server.microphones[self.camera](self.stopped)) as frames:
+      for timestamp, frame in frames:
+        if self.stopped.is_set() or not self.server.audio:
+          break
+        self.send(interleaved(AUDIO, [struct.pack("!HH", 16, len(frame) << 3) + frame], sequence, timestamp, ssrc))
+        sequence += 1
+    if sequence:
+      self.hang_up()
+
+  def hang_up(self):
+    with suppress(OSError):
+      self.connection.shutdown(socket.SHUT_RDWR)
 
 
 class Server(socketserver.ThreadingTCPServer):
   allow_reuse_address = True
   daemon_threads = True
 
-  def __init__(self, address, cameras):
+  def __init__(self, address, cameras, microphones):
     self.cameras = cameras
+    self.microphones = microphones
+    self.audio = False
     self.password = None
     self.viewers = set()
     self.last_request = float("-inf")
     super().__init__(address, Handler)
+
+  def offer_audio(self, audio):
+    if audio == self.audio:
+      return
+    self.audio = audio
+    for viewer in [*self.viewers]:
+      if viewer.camera in self.microphones:
+        viewer.hang_up()
 
   def verify_request(self, request, client_address):
     return threading.active_count() < MAX_THREADS

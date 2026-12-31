@@ -7,6 +7,7 @@ from openpilot.common.params import Params
 from openpilot.starpilot.galaxy import camera_request
 from openpilot.starpilot.software.zerog_policy import network_status, unmetered
 
+from .microphone import VEHICLE_STATE, car_on, listen
 from .rtsp import Frame, Server
 from .tunnel import Tunnel, tunnel_config
 
@@ -16,7 +17,6 @@ CELLULAR_BITRATE = 500_000
 FRAME_TIMEOUT_MS = 5000
 IDLE_SECONDS = 60
 V4L2_BUF_FLAG_KEYFRAME = 0x8
-VEHICLE_STATE = ["deviceState", "pandaStates"]
 CAMERAS = {
   "road": "livestreamNarrowRoadEncodeData",
   "wide": "livestreamWideRoadEncodeData",
@@ -40,7 +40,7 @@ def blocker(sm, params, settings):
   sm.update(0)
   if not sm.all_checks(VEHICLE_STATE):
     return "Waiting for the comma"
-  if not settings["driving"] and (sm["deviceState"].started or any(panda.ignitionLine or panda.ignitionCan for panda in sm["pandaStates"])):
+  if not settings["driving"] and car_on(sm):
     return "Paused while the car is on"
   if not on_cellular(sm):
     return None if unmetered(sm["deviceState"]) else "Waiting for unmetered Wi-Fi"
@@ -65,13 +65,16 @@ def handle(event, data, context):
   if event == "startup":
     context.params = Params()
     context.sm = messaging.SubMaster(VEHICLE_STATE, ignore_avg_freq=VEHICLE_STATE)
-    context.server = Server(("127.0.0.1", PORT), {name: partial(frames, topic) for name, topic in CAMERAS.items()})
+    context.server = Server(("127.0.0.1", PORT), {name: partial(frames, topic) for name, topic in CAMERAS.items()},
+                            {"driver": listen})
     context.tunnel = Tunnel()
     threading.Thread(target=context.server.serve_forever, daemon=True).start()
     return {"status": "Starting"}
 
   server = context.server
   server.password = context.secret("password")
+  recording = context.params.get_bool("RecordAudio")
+  server.offer_audio(context.settings["audio"] and recording)
   try:
     config = tunnel_config(context.settings["server"], server.password, PORT)
   except ValueError:
@@ -88,4 +91,5 @@ def handle(event, data, context):
   if not server.viewers and time.monotonic() - server.last_request > IDLE_SECONDS:
     return {"status": context.tunnel.error or "Waiting for the NVR"}
   hold_cameras(context.params, CELLULAR_BITRATE if on_cellular(context.sm) else BITRATE)
-  return {"status": f"Sending {len(server.viewers)} streams"}
+  muted = context.settings["audio"] and not recording
+  return {"status": f"Sending {len(server.viewers)} streams" + (", turn on Microphone Recording for audio" if muted else "")}

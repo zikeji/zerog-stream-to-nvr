@@ -1,6 +1,8 @@
 import asyncio
 from itertools import count
+import math
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -35,7 +37,7 @@ package = ModuleType("stream_to_nvr")
 package.__path__ = [str(EXTENSION)]
 sys.modules["stream_to_nvr"] = package
 
-from stream_to_nvr import hooks, rtsp, service, tunnel  # noqa: E402
+from stream_to_nvr import hooks, microphone, rtsp, service, tunnel  # noqa: E402
 
 PASSWORD = "testpassword"
 FPS = 20
@@ -57,13 +59,19 @@ def frame_hashes(*source):
   return [line.split(",")[-1].strip() for line in result.stdout.decode().splitlines() if not line.startswith("#")], result.stderr.decode()
 
 
+def tone(frequency):
+  for chunk in count():
+    time.sleep(0.05)
+    yield struct.pack("<800h", *(round(16000 * math.sin(2 * math.pi * frequency * (chunk * 800 + i) / microphone.SAMPLE_RATE)) for i in range(800)))
+
+
 class RtspTest(unittest.TestCase):
   @classmethod
   def setUpClass(cls):
     cls.raw, cls.frames = encode()
 
-  def serve(self, frames):
-    server = rtsp.Server(("127.0.0.1", 0), {"road": lambda: iter(frames)})
+  def serve(self, frames, microphones=None):
+    server = rtsp.Server(("127.0.0.1", 0), {"road": lambda: iter(frames)}, microphones or {})
     server.password = PASSWORD
     threading.Thread(target=server.serve_forever, daemon=True).start()
     self.addCleanup(server.server_close)
@@ -96,6 +104,47 @@ class RtspTest(unittest.TestCase):
     self.assertIn("401", self.pull(server, password="None")[1])
     self.assertIn("503", self.pull(self.serve([]))[1])
 
+  def paced(self):
+    for frame in self.frames:
+      time.sleep(1 / FPS)
+      yield frame
+
+  def test_carries_the_microphone(self):
+    server = self.serve(self.paced(), {"road": lambda stopped: microphone.aac_frames(tone(440))})
+    server.audio = True
+    sound = run("ffmpeg", "-v", "error", "-rtsp_transport", "tcp", "-i", f"rtsp://comma:{PASSWORD}@127.0.0.1:{server.server_address[1]}/road",
+                "-map", "0:a", "-t", "1.5", "-f", "s16le", "-")
+    self.assertEqual(sound.stderr.decode(), "")
+    samples = struct.unpack(f"<{len(sound.stdout) // 2}h", sound.stdout)[-microphone.SAMPLE_RATE:]
+    self.assertEqual(len(samples), microphone.SAMPLE_RATE)
+    rising = sum(a < 0 <= b for a, b in zip(samples, samples[1:], strict=False))
+    self.assertAlmostEqual(rising, 440, delta=5)
+    self.assertGreater(max(samples), 8000)
+
+  def test_reconnects_after_a_long_silence(self):
+    with mock.patch.object(microphone, "MAX_GAP_SECONDS", 0.5):
+      sound = tone(440)
+      chunks = (chunk for i, chunk in enumerate(sound) if i != 20 or time.sleep(1) is None)
+      viewer = SimpleNamespace(server=SimpleNamespace(microphones={"driver": lambda stopped: microphone.aac_frames(chunks)}, audio=True),
+                               camera="driver", stopped=threading.Event(), send=mock.Mock(), hang_up=mock.Mock())
+      rtsp.Handler.stream_audio(viewer)
+    self.assertGreater(viewer.send.call_count, 8)
+    viewer.hang_up.assert_called_once_with()
+
+  def test_microphone_stays_closed_when_off(self):
+    listen = mock.Mock()
+    server = self.serve(self.frames, {"road": listen})
+    self.assertEqual(self.pull(server)[1], "")
+    listen.assert_not_called()
+    self.assertNotIn("audio", rtsp.describe("road", self.frames[0], False))
+
+  def test_reconnects_when_audio_changes(self):
+    server = self.serve([], {"driver": None})
+    server.viewers = [SimpleNamespace(camera=camera, hang_up=mock.Mock()) for camera in ("driver", "road")]
+    for audio in (False, True, True, False):
+      server.offer_audio(audio)
+    self.assertEqual({viewer.camera: viewer.hang_up.call_count for viewer in server.viewers}, {"driver": 2, "road": 0})
+
   def write(self, raw):
     file = tempfile.NamedTemporaryFile(suffix=".h264")
     self.addCleanup(file.close)
@@ -111,10 +160,10 @@ class ServiceTest(unittest.TestCase):
     self.panda = SimpleNamespace(ignitionLine=False, ignitionCan=False)
     data = {"deviceState": self.device, "pandaStates": [self.panda]}
     sm = type("Messages", (), {"update": lambda s, t: None, "all_checks": lambda s, services: True, "__getitem__": lambda s, k: data[k]})()
-    server = SimpleNamespace(password=None, viewers=set(), last_request=time.monotonic())
+    server = SimpleNamespace(password=None, viewers=set(), last_request=time.monotonic(), offer_audio=mock.Mock())
     self.tunnel = SimpleNamespace(error=None, run=mock.Mock())
     self.context = SimpleNamespace(params=FakeParams(), sm=sm, server=server, tunnel=self.tunnel, secret=lambda key: PASSWORD,
-                                   settings={"server": "home.example:7001", "cellular": False, "driving": False})
+                                   settings={"server": "home.example:7001", "cellular": False, "driving": False, "audio": False})
     lease = mock.patch.object(service.camera_request, "request")
     self.lease = lease.start()
     self.addCleanup(lease.stop)
@@ -162,6 +211,16 @@ class ServiceTest(unittest.TestCase):
         self.assertFalse(running)
         self.tunnel.run.assert_called_once_with(None)
 
+  def test_audio_needs_both_toggles(self):
+    for audio, recording, expected in ((True, True, True), (True, False, False), (False, True, False)):
+      with self.subTest(audio=audio, recording=recording):
+        self.setUp()
+        self.context.settings["audio"] = audio
+        FakeParams.values["RecordAudio"] = recording
+        status, _ = self.tick()
+        self.context.server.offer_audio.assert_called_once_with(expected)
+        self.assertEqual("Microphone Recording" in status, audio and not recording)
+
   def test_shows_why_the_tunnel_is_down(self):
     self.context.server.last_request = float("-inf")
     self.tunnel.error = "connection refused"
@@ -183,6 +242,52 @@ class ServiceTest(unittest.TestCase):
         status, running = self.tick()
         self.assertIn(expected, status)
         self.assertFalse(running)
+
+
+class MicrophoneTest(unittest.TestCase):
+  def setUp(self):
+    self.stopped = threading.Event()
+    self.panda = SimpleNamespace(ignitionLine=False, ignitionCan=False)
+    data = {"deviceState": SimpleNamespace(started=False), "pandaStates": [self.panda]}
+    self.seen = dict.fromkeys(data, True)
+    sm = type("Messages", (), {"update": lambda s, t: time.sleep(t / 1000), "__getitem__": lambda s, k: data[k], "seen": self.seen})
+    for target, name, value in ((microphone.messaging, "SubMaster", lambda services: sm()), (microphone, "RECORD", ["cat", "/dev/zero"])):
+      patch = mock.patch.object(target, name, value)
+      patch.start()
+      self.addCleanup(patch.stop)
+
+  def test_lets_go_without_being_read(self):
+    for change in (lambda: setattr(self.panda, "ignitionLine", True), lambda: self.stopped.set()):
+      self.setUp()
+      sound = microphone.record_parked(self.stopped)
+      self.assertEqual(len(next(sound)), microphone.CHUNK_BYTES)
+      recorder = sound.gi_frame.f_locals["recorder"]
+      self.assertIsNone(recorder.poll())
+      change()
+      recorder.wait(1)
+
+  def test_lets_go_when_nobody_listens(self):
+    sound = microphone.record_parked(self.stopped)
+    next(sound)
+    recorder = sound.gi_frame.f_locals["recorder"]
+    sound.close()
+    self.assertIsNotNone(recorder.poll())
+
+  def test_follows_the_drive(self):
+    def wait(seconds):
+      waits.append(self.seen["pandaStates"])
+      self.seen["pandaStates"] = len(waits) > 1
+      return len(waits) > 3
+
+    waits = []
+    with mock.patch.object(self.stopped, "wait", wait), \
+         mock.patch.object(microphone, "follow_drive", lambda stopped: iter([b"drive"])), \
+         mock.patch.object(microphone, "record_parked", lambda stopped: iter([b"parked"])):
+      sound = microphone.microphone(self.stopped)
+      self.assertEqual(next(sound), b"parked")
+      self.assertEqual(len(waits), 2)
+      self.panda.ignitionCan = True
+      self.assertEqual(list(sound), [b"drive"])
 
 
 FAKE_FRPC = """#!/bin/sh

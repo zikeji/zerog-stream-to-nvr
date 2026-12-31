@@ -1,4 +1,5 @@
 *
 !*.sh
+!audio.js
 !onvif.sed
 !schemas
