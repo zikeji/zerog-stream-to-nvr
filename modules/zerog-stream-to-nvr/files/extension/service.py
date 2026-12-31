@@ -2,15 +2,11 @@ from functools import partial
 import threading
 import time
 
-from openpilot.cereal import log, messaging
-from openpilot.common.hardware import HARDWARE
+from openpilot.cereal import messaging
 from openpilot.common.params import Params
-from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.starpilot.galaxy import camera_request
-from openpilot.starpilot.schema_cache import get_cache
 from openpilot.starpilot.software.zerog_policy import network_status, unmetered
 
-from .geometry import road_corners
 from .rtsp import Frame, Server
 from .tunnel import Tunnel, tunnel_config
 
@@ -21,7 +17,6 @@ FRAME_TIMEOUT_MS = 5000
 IDLE_SECONDS = 60
 V4L2_BUF_FLAG_KEYFRAME = 0x8
 VEHICLE_STATE = ["deviceState", "pandaStates"]
-UNCALIBRATED = [0.0, 0.0, 0.0]
 CAMERAS = {
   "road": "livestreamNarrowRoadEncodeData",
   "wide": "livestreamWideRoadEncodeData",
@@ -66,24 +61,11 @@ def hold_cameras(params, bitrate):
     params.put_bool("IsLiveStreaming", True)
 
 
-def corners(params):
-  message = messaging.recv_one(messaging.sub_sock("narrowRoadCameraState", timeout=FRAME_TIMEOUT_MS))
-  if message is None:
-    raise TimeoutError("The road camera is not running")
-  camera = DEVICE_CAMERAS[HARDWARE.get_device_type(), str(message.narrowRoadCameraState.sensor)]
-  saved = get_cache(params, "CalibrationParams")
-  if not saved:
-    return road_corners(camera, UNCALIBRATED)
-  with log.Event.from_bytes(saved) as event:
-    return road_corners(camera, event.extrinsicsCalibration.wideFromDeviceEuler)
-
-
 def handle(event, data, context):
   if event == "startup":
     context.params = Params()
     context.sm = messaging.SubMaster(VEHICLE_STATE, ignore_avg_freq=VEHICLE_STATE)
-    context.server = Server(("127.0.0.1", PORT), {name: partial(frames, topic) for name, topic in CAMERAS.items()},
-                            {"wide": partial(corners, context.params)})
+    context.server = Server(("127.0.0.1", PORT), {name: partial(frames, topic) for name, topic in CAMERAS.items()})
     context.tunnel = Tunnel()
     threading.Thread(target=context.server.serve_forever, daemon=True).start()
     return {"status": "Starting"}

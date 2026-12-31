@@ -48,11 +48,11 @@ def interleaved(payloads, sequence, timestamp, ssrc):
     for i, payload in enumerate(payloads))
 
 
-def describe(title, keyframe):
+def describe(camera, keyframe):
   parameters = {nal[0] & 0x1F: nal for nal in nal_units(keyframe.data) if nal[0] & 0x1F in (SPS, PPS)}
   sps, pps = parameters[SPS], parameters[PPS]
   return "\r\n".join((
-    "v=0", "o=- 0 0 IN IP4 0.0.0.0", f"s={title}", "t=0 0", f"m=video 0 RTP/AVP {PAYLOAD_TYPE}", "c=IN IP4 0.0.0.0",
+    "v=0", "o=- 0 0 IN IP4 0.0.0.0", f"s={camera}", "t=0 0", f"m=video 0 RTP/AVP {PAYLOAD_TYPE}", "c=IN IP4 0.0.0.0",
     f"a=rtpmap:{PAYLOAD_TYPE} H264/90000",
     f"a=fmtp:{PAYLOAD_TYPE} packetization-mode=1;profile-level-id={sps[1:4].hex()};"
     f"sprop-parameter-sets={b64encode(sps).decode()},{b64encode(pps).decode()}",
@@ -129,8 +129,7 @@ class Handler(socketserver.StreamRequestHandler):
       keyframe = next((frame for frame in self.server.cameras[camera]() if frame.keyframe), None)
       if keyframe is None:
         return self.reply("503 Service Unavailable", headers)
-      title = self.server.titles[camera]() if camera in self.server.titles else camera
-      return self.reply("200 OK", headers, [f"Content-Base: {uri.rstrip('/')}/"], describe(title, keyframe))
+      return self.reply("200 OK", headers, [f"Content-Base: {uri.rstrip('/')}/"], describe(camera, keyframe))
     if method == "SETUP":
       if "RTP/AVP/TCP" not in headers.get("transport", ""):
         return self.reply("461 Unsupported Transport", headers)
@@ -173,9 +172,8 @@ class Server(socketserver.ThreadingTCPServer):
   allow_reuse_address = True
   daemon_threads = True
 
-  def __init__(self, address, cameras, titles):
+  def __init__(self, address, cameras):
     self.cameras = cameras
-    self.titles = titles
     self.password = None
     self.viewers = set()
     self.last_request = float("-inf")

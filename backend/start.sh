@@ -25,7 +25,7 @@ case "$CAMERAS" in
 esac
 for name in $(echo "$CAMERAS" | tr ',' ' '); do
   case "$name" in
-    DRIVER_CAMERA | ROAD_CAMERA | WIDE_CAMERA | STITCHED_WIDE_ROAD_CAMERA) ;;
+    DRIVER_CAMERA | ROAD_CAMERA | WIDE_CAMERA) ;;
     *) fail "Unknown camera $name in COMPOSE_PROFILES" ;;
   esac
 done
@@ -48,11 +48,6 @@ authInternalUsers:
     permissions:
       - action: read
       - action: api
-  - user: any
-    ips: ["127.0.0.1"]
-    permissions:
-      - action: read
-      - action: publish
 pathDefaults:
   rtspTransport: tcp
 paths:
@@ -60,18 +55,11 @@ EOF
   if enabled DRIVER_CAMERA; then
     feed driver
   fi
-  if enabled ROAD_CAMERA || enabled STITCHED_WIDE_ROAD_CAMERA; then
+  if enabled ROAD_CAMERA; then
     feed road
   fi
-  if enabled WIDE_CAMERA || enabled STITCHED_WIDE_ROAD_CAMERA; then
+  if enabled WIDE_CAMERA; then
     feed wide
-  fi
-  if enabled STITCHED_WIDE_ROAD_CAMERA; then
-    cat <<EOF
-    runOnReady: sh /stitch.sh
-    runOnReadyRestart: yes
-  stitched:
-EOF
   fi
 } > "$config"
 

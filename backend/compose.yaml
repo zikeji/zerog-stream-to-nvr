@@ -8,8 +8,6 @@ x-stream: &stream
   COMMA_NUMBER: "${COMMA_NUMBER:-1}"
   STREAM_PASSWORD: "${STREAM_PASSWORD:?}"
   STREAM_WIDTH: "${STREAM_WIDTH:-1280}"
-  STITCH_HEIGHT: "${STITCH_HEIGHT:-2160}"
-  STITCH_BITRATE: "${STITCH_BITRATE:-8000}"
 
 services:
   tunnel:
@@ -27,7 +25,6 @@ services:
     environment:
       <<: *stream
       CAMERAS: "${COMPOSE_PROFILES:-}"
-      ROAD_NUDGE: "${ROAD_NUDGE:-0 0}"
 
   driver:
     <<: *container
@@ -58,16 +55,6 @@ services:
     networks:
       backend:
       lan: {ipv4_address: "${WIDE_IP:?}", mac_address: "02:c0:33:a0:0${COMMA_NUMBER:-1}:03"}
-
-  stitched:
-    <<: *container
-    profiles: [STITCHED_WIDE_ROAD_CAMERA]
-    command: [/camera.sh, stitched]
-    depends_on: [video]
-    environment: {<<: *stream, ADDRESS: "${STITCHED_IP:?}"}
-    networks:
-      backend:
-      lan: {ipv4_address: "${STITCHED_IP:?}", mac_address: "02:c0:33:a0:0${COMMA_NUMBER:-1}:04"}
 
 configs:
   tunnel:

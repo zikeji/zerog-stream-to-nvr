@@ -35,10 +35,7 @@ package = ModuleType("stream_to_nvr")
 package.__path__ = [str(EXTENSION)]
 sys.modules["stream_to_nvr"] = package
 
-from stream_to_nvr import geometry, hooks, rtsp, service, tunnel  # noqa: E402
-from openpilot.cereal import messaging  # noqa: E402
-from openpilot.common.transformations.camera import DEVICE_CAMERAS  # noqa: E402
-from openpilot.starpilot.schema_cache import put_cache  # noqa: E402
+from stream_to_nvr import hooks, rtsp, service, tunnel  # noqa: E402
 
 PASSWORD = "testpassword"
 FPS = 20
@@ -66,7 +63,7 @@ class RtspTest(unittest.TestCase):
     cls.raw, cls.frames = encode()
 
   def serve(self, frames):
-    server = rtsp.Server(("127.0.0.1", 0), {"road": lambda: iter(frames)}, {"road": lambda: "0.1 0.2"})
+    server = rtsp.Server(("127.0.0.1", 0), {"road": lambda: iter(frames)})
     server.password = PASSWORD
     threading.Thread(target=server.serve_forever, daemon=True).start()
     self.addCleanup(server.server_close)
@@ -83,11 +80,6 @@ class RtspTest(unittest.TestCase):
     self.assertGreater(max(len(frame.data) for frame in self.frames), rtsp.MAX_PAYLOAD)
     self.assertEqual(errors, "")
     self.assertEqual(received, expected)
-
-  def test_title_reaches_the_backend(self):
-    url = f"rtsp://comma:{PASSWORD}@127.0.0.1:{self.serve(self.frames).server_address[1]}/road"
-    title = run("ffprobe", "-v", "error", "-rtsp_transport", "tcp", "-show_entries", "format_tags=title", "-of", "default=nw=1:nk=1", url)
-    self.assertEqual(title.stdout.decode().strip(), "0.1 0.2")
 
   def test_waits_for_a_keyframe_after_a_gap(self):
     expected, _ = frame_hashes("-f", "h264", "-i", self.write(self.raw))
@@ -117,7 +109,7 @@ class ServiceTest(unittest.TestCase):
     FakeParams.values = {}
     self.device = SimpleNamespace(started=False, networkType="wifi", networkMetered=False, deviceType="mici")
     self.panda = SimpleNamespace(ignitionLine=False, ignitionCan=False)
-    data = {"deviceState": self.device, "pandaStates": [self.panda], "narrowRoadCameraState": SimpleNamespace(sensor="os04c10")}
+    data = {"deviceState": self.device, "pandaStates": [self.panda]}
     sm = type("Messages", (), {"update": lambda s, t: None, "all_checks": lambda s, services: True, "__getitem__": lambda s, k: data[k]})()
     server = SimpleNamespace(password=None, viewers=set(), last_request=time.monotonic())
     self.tunnel = SimpleNamespace(error=None, run=mock.Mock())
@@ -174,21 +166,6 @@ class ServiceTest(unittest.TestCase):
     self.context.server.last_request = float("-inf")
     self.tunnel.error = "connection refused"
     self.assertEqual(self.tick(), ("connection refused", False))
-
-  def test_sends_road_corners(self):
-    camera = messaging.new_message("narrowRoadCameraState")
-    camera.narrowRoadCameraState.sensor = "os04c10"
-    saved = messaging.new_message("extrinsicsCalibration")
-    saved.extrinsicsCalibration.wideFromDeviceEuler = [0.0, -0.02, 0.0]
-    expected = DEVICE_CAMERAS["mici", "os04c10"]
-    with mock.patch.object(service.HARDWARE, "get_device_type", return_value="mici"), mock.patch.object(service.messaging, "sub_sock"), \
-         mock.patch.object(service.messaging, "recv_one", return_value=camera) as received:
-      self.assertEqual(service.corners(FakeParams()), geometry.road_corners(expected, [0.0, 0.0, 0.0]))
-      put_cache(FakeParams(), "CalibrationParams", saved, block=True)
-      self.assertEqual(service.corners(FakeParams()), geometry.road_corners(expected, [0.0, -0.02, 0.0]))
-      received.return_value = None
-      with self.assertRaises(TimeoutError):
-        service.corners(FakeParams())
 
   def test_cameras_stay_off(self):
     cases = {
@@ -286,18 +263,6 @@ time.sleep(60)
     owner.kill()
     owner.wait()
     self.wait_for(lambda: not Path(f"/proc/{child}").exists() or "\nState:\tZ" in Path(f"/proc/{child}/status").read_text())
-
-
-class GeometryTest(unittest.TestCase):
-  def test_level_cameras_center_the_road_view(self):
-    corners = [float(value) for value in geometry.road_corners(DEVICE_CAMERAS["mici", "os04c10"], [0.0, 0.0, 0.0]).split()]
-    low, high = 0.5 - 567 / 1522 / 2, 0.5 + 567 / 1522 / 2
-    for actual, expected in zip(corners, [low, low, high, low, low, high, high, high], strict=True):
-      self.assertAlmostEqual(actual, expected, places=4)
-
-  def test_tilted_wide_camera_moves_the_road_view_down(self):
-    corners = [float(value) for value in geometry.road_corners(DEVICE_CAMERAS["mici", "os04c10"], [0.0, -0.02, 0.0]).split()]
-    self.assertAlmostEqual(sum(corners[1::2]) / 4, 0.5 + 0.02 * (1 + (760 / 2 / 1141.5) ** 2) * 425.25 / 760, places=4)
 
 
 class HookTest(unittest.TestCase):

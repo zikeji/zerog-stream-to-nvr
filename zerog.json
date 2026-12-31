@@ -5,7 +5,7 @@
     {
       "id": "zerog-stream-to-nvr",
       "name": "Stream to NVR",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "author": "Zikeji",
       "description": "WIP",
       "notes": "WIP",
@@ -87,24 +87,19 @@
       },
       "files": [
         {
-          "path": "extension/geometry.py",
-          "size": 764,
-          "sha256": "fe52fffdf14c150dbd243ca38e6022fb5e1a9da9f3258af78f20ce7d838d7007"
-        },
-        {
           "path": "extension/hooks.py",
           "size": 455,
           "sha256": "8d0fa7e5c27615ec426b67a9680d08eb21eee7930f3394eab1a9359f123bc66c"
         },
         {
           "path": "extension/rtsp.py",
-          "size": 6779,
-          "sha256": "a34aeec512113bb41079670f118ae4045b23ac3a46f3e34f37b7e4489c2f97af"
+          "size": 6662,
+          "sha256": "2d172f52b7fd1d7edd1ad8e6145fcd11559828a7d2ace85d34d181f69ea35494"
         },
         {
           "path": "extension/service.py",
-          "size": 4138,
-          "sha256": "746c15941b19ecab6dcdc53636b82f753fe1cd98006b91e427a938b151d1cde9"
+          "size": 3288,
+          "sha256": "06f20613144da047a0eb8ff785cabaa8d9516ccd3fb0ba53228c9f7f789cf25c"
         },
         {
           "path": "extension/tunnel.py",
