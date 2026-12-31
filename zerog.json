@@ -5,7 +5,7 @@
     {
       "id": "zerog-stream-to-nvr",
       "name": "Stream to NVR",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "author": "Zikeji",
       "description": "WIP",
       "notes": "WIP",
@@ -103,8 +103,8 @@
         },
         {
           "path": "extension/service.py",
-          "size": 3843,
-          "sha256": "29f44255af8e2be49e37362b6e6e6ca0f53f6a1462e7e2968cb0bf27855e443a"
+          "size": 3905,
+          "sha256": "101543fec10a5aef812a494b06259c09ac233ad5faba8d35cc7993feba8fc55f"
         },
         {
           "path": "extension/tunnel.py",

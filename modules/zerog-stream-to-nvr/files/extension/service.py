@@ -6,6 +6,7 @@ from openpilot.cereal import log, messaging
 from openpilot.common.params import Params
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.starpilot.galaxy import camera_request
+from openpilot.starpilot.schema_cache import get_cache
 from openpilot.starpilot.software.zerog_policy import network_status, unmetered
 
 from .geometry import road_corners
@@ -65,7 +66,7 @@ def hold_cameras(params, bitrate):
 
 def saved_corners(params, sm):
   camera = DEVICE_CAMERAS.get((str(sm["deviceState"].deviceType), str(sm["narrowRoadCameraState"].sensor)))
-  saved = params.get("CalibrationParams")
+  saved = get_cache(params, "CalibrationParams")
   if camera is None or not saved:
     return "Waiting for calibration"
   with log.Event.from_bytes(saved) as event:

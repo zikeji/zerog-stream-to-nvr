@@ -22,7 +22,7 @@ class FakeParams:
   def get_bool(self, key):
     return bool(self.values.get(key))
 
-  def put(self, key, value):
+  def put(self, key, value, block=False):
     self.values[key] = value
 
   put_bool = put
@@ -38,6 +38,7 @@ sys.modules["stream_to_nvr"] = package
 from stream_to_nvr import geometry, hooks, rtsp, service, tunnel  # noqa: E402
 from openpilot.cereal import messaging  # noqa: E402
 from openpilot.common.transformations.camera import DEVICE_CAMERAS  # noqa: E402
+from openpilot.starpilot.schema_cache import put_cache  # noqa: E402
 
 PASSWORD = "testpassword"
 FPS = 20
@@ -167,7 +168,7 @@ class ServiceTest(unittest.TestCase):
     self.assertEqual(service.handle("tick", {}, self.context)["corners"], "Waiting for calibration")
     saved = messaging.new_message("extrinsicsCalibration")
     saved.extrinsicsCalibration.wideFromDeviceEuler = [0.0, -0.02, 0.0]
-    FakeParams.values["CalibrationParams"] = saved.to_bytes()
+    put_cache(FakeParams(), "CalibrationParams", saved, block=True)
     corners = service.handle("tick", {}, self.context)["corners"]
     self.assertEqual(corners, geometry.road_corners(DEVICE_CAMERAS["mici", "os04c10"], [0.0, -0.02, 0.0]))
     self.assertLessEqual(len(corners), 128)
