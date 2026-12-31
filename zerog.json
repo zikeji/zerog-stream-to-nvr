@@ -33,7 +33,6 @@
           "version": 1,
           "access": [
             "display",
-            "driving",
             "hardware",
             "network",
             "python",

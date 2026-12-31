@@ -23,7 +23,7 @@
   ],
   "extension": {
     "version": 1,
-    "access": ["display", "driving", "hardware", "network", "python", "vehicle"],
+    "access": ["display", "hardware", "network", "python", "vehicle"],
     "bindings": {
       "openpilot.system.webrtc.webrtcd:schedule_teardown": {"handler": "hold_open", "when": "stream"}
     },
