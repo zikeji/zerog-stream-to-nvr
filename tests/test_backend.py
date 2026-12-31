@@ -10,7 +10,7 @@ STITCHED = "STITCHED_WIDE_ROAD_CAMERA"
 
 
 def start(cameras, **changes):
-  env = {"PATH": os.environ["PATH"], "CAMERAS": cameras, "STREAM_PASSWORD": "abc123", "COMMA_IP": "192.0.2.1", "ROAD_CORNERS": "0 0 1 0 0 1 1 1", **changes}
+  env = {"PATH": os.environ["PATH"], "CAMERAS": cameras, "STREAM_PASSWORD": "abc123", "ROAD_CORNERS": "0 0 1 0 0 1 1 1", **changes}
   return subprocess.run(["sh", BACKEND / "start.sh", "cat"], env=env, capture_output=True, text=True, check=False)
 
 
@@ -28,7 +28,7 @@ class SelectionTest(unittest.TestCase):
     for cameras, (feeds, exposed) in cases.items():
       with self.subTest(cameras):
         config = start(cameras).stdout
-        self.assertEqual(sorted(re.findall(r'"rtsp://comma:abc123@192\.0\.2\.1:8554/(\w+)"', config)), sorted(feeds))
+        self.assertEqual(sorted(re.findall(r'"rtsp://comma:abc123@tunnel:8554/(\w+)"', config)), sorted(feeds))
         paths = re.findall(r"^  ([\w-]+):$", config.partition("\npaths:\n")[2], re.MULTILINE)
         self.assertEqual(sorted(paths), sorted({f"feed-{name}" for name in feeds} | exposed))
         self.assertEqual("stitch.sh" in config, STITCHED in cameras)

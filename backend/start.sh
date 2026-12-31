@@ -16,7 +16,7 @@ enabled() {
 feed() {
   cat <<EOF
   feed-$1:
-    source: "rtsp://comma:$STREAM_PASSWORD@$COMMA_IP:8554/$1"
+    source: "rtsp://comma:$STREAM_PASSWORD@tunnel:8554/$1"
 EOF
 }
 

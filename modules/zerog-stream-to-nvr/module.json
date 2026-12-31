@@ -1,7 +1,7 @@
 {
   "id": "zerog-stream-to-nvr",
   "name": "Stream to NVR",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "Zikeji",
   "description": "WIP",
   "notes": "WIP",
@@ -14,11 +14,25 @@
       "default": true
     },
     {
+      "id": "server",
+      "type": "text",
+      "label": "Backend address",
+      "description": "Your home's public address or domain and the port you forwarded, like example.com:7000.",
+      "default": ""
+    },
+    {
       "id": "password",
       "type": "secret",
       "label": "Stream password",
       "description": "Use the same password as STREAM_PASSWORD in the backend. The username is comma.",
       "default": ""
+    },
+    {
+      "id": "cellular",
+      "type": "toggle",
+      "label": "Stream over cellular",
+      "description": "Lower quality, about 0.7 GB an hour. Only works with your own SIM and Cellular Metered turned off on the comma. Never runs on comma Prime.",
+      "default": false
     }
   ],
   "extension": {

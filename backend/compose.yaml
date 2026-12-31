@@ -11,14 +11,22 @@ x-stream: &stream
   STITCH_BITRATE: "${STITCH_BITRATE:-8000}"
 
 services:
+  tunnel:
+    image: ghcr.io/fatedier/frps:v0.67.0
+    restart: unless-stopped
+    command: [-c, /frps.toml]
+    configs: [{source: tunnel, target: /frps.toml}]
+    ports: ["${TUNNEL_PORT:-7000}:7000"]
+    networks: [backend]
+
   video:
     <<: *container
+    depends_on: [tunnel]
     networks: [backend]
     environment:
       <<: *stream
       CAMERAS: "${COMPOSE_PROFILES:-}"
       STREAM_PASSWORD: "${STREAM_PASSWORD:?}"
-      COMMA_IP: "${COMMA_IP:?}"
       ROAD_CORNERS: "${ROAD_CORNERS:-}"
       ROAD_NUDGE: "${ROAD_NUDGE:-0 0}"
 
@@ -61,6 +69,15 @@ services:
     networks:
       backend:
       lan: {ipv4_address: "${STITCHED_IP:?}", mac_address: "02:c0:33:a0:0${COMMA_NUMBER:-1}:04"}
+
+configs:
+  tunnel:
+    content: |
+      bindPort = 7000
+      auth.token = "${STREAM_PASSWORD:?}"
+      allowPorts = [{single = 8554}]
+      transport.tls.force = true
+      transport.heartbeatTimeout = 30
 
 networks:
   backend:

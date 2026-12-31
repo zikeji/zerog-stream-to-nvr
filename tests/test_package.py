@@ -35,7 +35,7 @@ package = ModuleType("stream_to_nvr")
 package.__path__ = [str(EXTENSION)]
 sys.modules["stream_to_nvr"] = package
 
-from stream_to_nvr import geometry, hooks, rtsp, service  # noqa: E402
+from stream_to_nvr import geometry, hooks, rtsp, service, tunnel  # noqa: E402
 from openpilot.cereal import messaging  # noqa: E402
 from openpilot.common.transformations.camera import DEVICE_CAMERAS  # noqa: E402
 
@@ -114,7 +114,9 @@ class ServiceTest(unittest.TestCase):
     data = {"deviceState": self.device, "pandaStates": [self.panda], "narrowRoadCameraState": SimpleNamespace(sensor="os04c10")}
     sm = type("Messages", (), {"update": lambda s, t: None, "all_checks": lambda s, services: True, "__getitem__": lambda s, k: data[k]})()
     server = SimpleNamespace(password=None, viewers=set(), last_request=time.monotonic())
-    self.context = SimpleNamespace(params=FakeParams(), sm=sm, server=server, secret=lambda key: PASSWORD)
+    self.tunnel = SimpleNamespace(error=None, run=mock.Mock())
+    self.context = SimpleNamespace(params=FakeParams(), sm=sm, server=server, tunnel=self.tunnel, secret=lambda key: PASSWORD,
+                                   settings={"server": "home.example:7001", "cellular": False})
     lease = mock.patch.object(service.camera_request, "request")
     self.lease = lease.start()
     self.addCleanup(lease.stop)
@@ -128,6 +130,38 @@ class ServiceTest(unittest.TestCase):
   def test_runs_for_a_connected_recorder(self):
     self.assertEqual(self.tick(), ("Sending 0 streams", True))
     self.assertEqual(FakeParams.values["LivestreamEncoderBitrate"], service.BITRATE)
+    self.tunnel.run.assert_called_once_with(tunnel.tunnel_config("home.example:7001", PASSWORD, service.PORT))
+
+  def on_cellular(self, *, allowed=True, metered=False, status=(True, False)):
+    self.setUp()
+    self.device.networkType, self.device.networkMetered = "cell4G", True
+    self.context.settings["cellular"] = allowed
+    FakeParams.values["GsmMetered"] = metered
+    with mock.patch.object(service, "network_status", lambda device: status):
+      return self.tick()
+
+  def test_cellular_uses_a_lower_bitrate(self):
+    self.assertEqual(self.on_cellular(), ("Sending 0 streams", True))
+    self.assertEqual(FakeParams.values["LivestreamEncoderBitrate"], service.CELLULAR_BITRATE)
+
+  def test_cellular_stays_off(self):
+    cases = {
+      "Waiting for Wi-Fi": {"allowed": False},
+      "comma Prime": {"status": (True, True)},
+      "Cellular Metered": {"metered": True},
+      "Waiting for a network": {"status": (False, False)},
+    }
+    for expected, options in cases.items():
+      with self.subTest(expected):
+        status, running = self.on_cellular(**options)
+        self.assertIn(expected, status)
+        self.assertFalse(running)
+        self.tunnel.run.assert_called_once_with(None)
+
+  def test_shows_why_the_tunnel_is_down(self):
+    self.context.server.last_request = float("-inf")
+    self.tunnel.error = "connection refused"
+    self.assertEqual(self.tick(), ("connection refused", False))
 
   def test_reports_road_corners(self):
     self.assertEqual(service.handle("tick", {}, self.context)["corners"], "Waiting for calibration")
@@ -142,7 +176,9 @@ class ServiceTest(unittest.TestCase):
     cases = {
       "password": lambda: setattr(self.context, "secret", lambda key: None),
       "car is on": lambda: setattr(self.panda, "ignitionCan", True),
+      "backend address": lambda: self.context.settings.update(server=""),
       "unmetered": lambda: setattr(self.device, "networkMetered", True),
+      "Waiting for": lambda: setattr(self.device, "networkType", "none"),
       "NVR": lambda: setattr(self.context.server, "last_request", float("-inf")),
     }
     for expected, change in cases.items():
@@ -152,6 +188,86 @@ class ServiceTest(unittest.TestCase):
         status, running = self.tick()
         self.assertIn(expected, status)
         self.assertFalse(running)
+
+
+FAKE_FRPC = """#!/bin/sh
+cat "$2" > /dev/null
+echo "[I] login to server success"
+echo "[W] [client/service.go:1] connect to server error: $(cat "$2" | tr -dc a-z0-9:.)" | cut -c1-200
+exec sleep 60
+"""
+
+
+class TunnelTest(unittest.TestCase):
+  def setUp(self):
+    folder = tempfile.TemporaryDirectory()
+    self.addCleanup(folder.cleanup)
+    self.frpc = Path(folder.name) / "frpc"
+    self.frpc.write_text(FAKE_FRPC)
+    self.frpc.chmod(0o755)
+    patch = mock.patch.object(tunnel, "bundled_frpc_path", lambda: str(self.frpc))
+    patch.start()
+    self.addCleanup(patch.stop)
+    self.tunnel = tunnel.Tunnel()
+    self.addCleanup(self.tunnel.run, None)
+
+  def wait_for(self, condition):
+    deadline = time.monotonic() + 10
+    while not condition():
+      self.assertLess(time.monotonic(), deadline)
+      time.sleep(0.02)
+
+  def test_reads_the_address(self):
+    cases = {
+      "example.com": ("example.com", 7000), " example.com:7001 ": ("example.com", 7001),
+      "https://example.com:7001/": ("example.com", 7001), "[2001:db8::1]:7001": ("2001:db8::1", 7001),
+    }
+    for address, expected in cases.items():
+      with self.subTest(address):
+        config = tunnel.tunnel_config(address, PASSWORD, 8554)
+        self.assertEqual((config["serverAddr"], config["serverPort"]), expected)
+    for address in ("", " ", ":7000", "example.com:port", "example.com:70000"):
+      with self.subTest(address), self.assertRaises(ValueError):
+        tunnel.tunnel_config(address, PASSWORD, 8554)
+
+  def test_runs_until_told_otherwise(self):
+    config = {"serveraddr": "one"}
+    self.tunnel.run(config)
+    first = self.tunnel.process
+    self.wait_for(lambda: self.tunnel.error)
+    self.assertEqual(self.tunnel.error, "connect to server error: serveraddr:one")
+    self.tunnel.run(dict(config))
+    self.assertIs(self.tunnel.process, first)
+    self.tunnel.run({"serveraddr": "two"})
+    self.assertIsNotNone(first.poll())
+    second = self.tunnel.process
+    second.kill()
+    second.wait()
+    self.tunnel.run({"serveraddr": "two"})
+    self.assertIsNot(self.tunnel.process, second)
+    third = self.tunnel.process
+    self.tunnel.run(None)
+    self.assertIsNotNone(third.poll())
+
+  def test_stops_when_the_service_is_killed(self):
+    code = """
+import json, sys, time
+sys.path.insert(0, sys.argv[1])
+import tunnel
+tunnel.bundled_frpc_path = lambda: sys.argv[2]
+running = tunnel.Tunnel()
+running.run({})
+while not running.error:
+  time.sleep(0.02)
+print(running.process.pid, flush=True)
+time.sleep(60)
+"""
+    owner = subprocess.Popen([sys.executable, "-c", code, str(EXTENSION), str(self.frpc)], stdout=subprocess.PIPE, text=True)
+    self.addCleanup(owner.stdout.close)
+    child = int(owner.stdout.readline())
+    owner.kill()
+    owner.wait()
+    self.wait_for(lambda: not Path(f"/proc/{child}").exists() or "\nState:\tZ" in Path(f"/proc/{child}/status").read_text())
 
 
 class GeometryTest(unittest.TestCase):

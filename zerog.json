@@ -5,7 +5,7 @@
     {
       "id": "zerog-stream-to-nvr",
       "name": "Stream to NVR",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "author": "Zikeji",
       "description": "WIP",
       "notes": "WIP",
@@ -18,11 +18,25 @@
           "default": true
         },
         {
+          "id": "server",
+          "type": "text",
+          "label": "Backend address",
+          "description": "Your home's public address or domain and the port you forwarded, like example.com:7000.",
+          "default": ""
+        },
+        {
           "id": "password",
           "type": "secret",
           "label": "Stream password",
           "description": "Use the same password as STREAM_PASSWORD in the backend. The username is comma.",
           "default": ""
+        },
+        {
+          "id": "cellular",
+          "type": "toggle",
+          "label": "Stream over cellular",
+          "description": "Lower quality, about 0.7 GB an hour. Only works with your own SIM and Cellular Metered turned off on the comma. Never runs on comma Prime.",
+          "default": false
         }
       ],
       "port": {
@@ -89,8 +103,13 @@
         },
         {
           "path": "extension/service.py",
-          "size": 2872,
-          "sha256": "bf07b1f6b2356314160113dc83500be650f1e7e069f9544e0434b6b4f816bdb3"
+          "size": 3843,
+          "sha256": "29f44255af8e2be49e37362b6e6e6ca0f53f6a1462e7e2968cb0bf27855e443a"
+        },
+        {
+          "path": "extension/tunnel.py",
+          "size": 2157,
+          "sha256": "aaaed545a38803931bdac8c4c5a9ab09cfeb17d37296100c96a2f414241f033c"
         }
       ]
     }
