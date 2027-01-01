@@ -28,12 +28,23 @@ class SelectionTest(unittest.TestCase):
         paths = re.findall(r"^  ([\w-]+):$", config.partition("\npaths:\n")[2], re.MULTILINE)
         self.assertEqual(paths, expected)
 
+  def test_boosts_only_the_driver_camera(self):
+    plain = start("ROAD_CAMERA,DRIVER_CAMERA").stdout
+    self.assertEqual(start("ROAD_CAMERA,DRIVER_CAMERA", AUDIO_BOOST="0").stdout, plain)
+    self.assertNotIn("ffmpeg", plain)
+    self.assertNotIn("user: any", plain)
+    boosted = start("ROAD_CAMERA,DRIVER_CAMERA", AUDIO_BOOST="12").stdout
+    self.assertEqual(re.findall(r"^  ([\w-]+):$", boosted.partition("\npaths:\n")[2], re.MULTILINE), ["driver-original", "driver", "road"])
+    self.assertIn("volume=12dB", boosted)
+
   def test_refuses_bad_settings(self):
     cases = {
       "separated by commas": start(""),
       "without spaces": start("ROAD_CAMERA, WIDE_CAMERA"),
       "Unknown camera FRONT_CAMERA": start("FRONT_CAMERA"),
       "letters and numbers": start("ROAD_CAMERA", STREAM_PASSWORD='a"b'),
+      "whole number of decibels": start("DRIVER_CAMERA", AUDIO_BOOST="loud"),
+      "like 10": start("DRIVER_CAMERA", AUDIO_BOOST="100"),
     }
     for message, result in cases.items():
       with self.subTest(message):

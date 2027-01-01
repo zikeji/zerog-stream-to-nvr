@@ -15,8 +15,20 @@ enabled() {
 
 feed() {
   cat <<EOF
-  $1:
+  ${2:-$1}:
     source: "rtsp://comma:$STREAM_PASSWORD@tunnel:8554/$1"
+EOF
+}
+
+boosted_feed() {
+  feed "$1" "$1-original"
+  cat <<EOF
+    runOnReady: >-
+      ffmpeg -nostdin -v error -rtsp_transport tcp -i rtsp://127.0.0.1:8554/$1-original
+      -map 0 -c:v copy -af volume=${AUDIO_BOOST}dB,alimiter=limit=0.9:level=disabled -c:a aac -b:a 32k
+      -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/$1
+    runOnReadyRestart: yes
+  $1:
 EOF
 }
 
@@ -31,6 +43,10 @@ for name in $(echo "$CAMERAS" | tr ',' ' '); do
 done
 case "$STREAM_PASSWORD" in
   '' | *[!A-Za-z0-9]*) fail "STREAM_PASSWORD needs letters and numbers only" ;;
+esac
+AUDIO_BOOST=${AUDIO_BOOST:-0}
+case "$AUDIO_BOOST" in
+  *[!0-9]* | ???*) fail "AUDIO_BOOST needs a whole number of decibels, like 10" ;;
 esac
 
 config=$(mktemp)
@@ -48,12 +64,29 @@ authInternalUsers:
     permissions:
       - action: read
       - action: api
+EOF
+  if [ "$AUDIO_BOOST" -gt 0 ]; then
+    cat <<EOF
+  - user: any
+    ips: [127.0.0.1]
+    permissions:
+      - action: read
+        path: driver-original
+      - action: publish
+        path: driver
+EOF
+  fi
+  cat <<EOF
 pathDefaults:
   rtspTransport: tcp
 paths:
 EOF
   if enabled DRIVER_CAMERA; then
-    feed driver
+    if [ "$AUDIO_BOOST" -gt 0 ]; then
+      boosted_feed driver
+    else
+      feed driver
+    fi
   fi
   if enabled ROAD_CAMERA; then
     feed road

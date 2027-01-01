@@ -25,6 +25,7 @@ services:
     environment:
       <<: *stream
       CAMERAS: "${COMPOSE_PROFILES:-}"
+      AUDIO_BOOST: "${AUDIO_BOOST:-0}"
 
   driver:
     <<: *container
