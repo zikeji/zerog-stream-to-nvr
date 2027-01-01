@@ -1,5 +1,8 @@
+import fcntl
 import json
 import os
+import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -8,6 +11,7 @@ from urllib.parse import urlsplit
 from openpilot.starpilot.galaxy.frpc_asset import bundled_frpc_path
 
 DEFAULT_PORT = 7000
+SIOCGIFADDR = 0x8915
 EXIT_WITH_SERVICE = "import ctypes, os, sys; ctypes.CDLL(None).prctl(1, 9); os.execv(sys.argv[1], sys.argv[1:])"
 
 
@@ -24,6 +28,12 @@ def tunnel_config(address, token, camera_port):
     "transport": {"heartbeatInterval": 10, "heartbeatTimeout": 30},
     "proxies": [{"name": "cameras", "type": "tcp", "localIP": "127.0.0.1", "localPort": camera_port, "remotePort": camera_port}],
   }
+
+
+def stay_on(interface, config):
+  with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as query:
+    address = socket.inet_ntoa(fcntl.ioctl(query, SIOCGIFADDR, struct.pack("256s", interface.encode()))[20:24])
+  return {**config, "transport": {**config["transport"], "connectServerLocalIP": address}}
 
 
 class Tunnel:

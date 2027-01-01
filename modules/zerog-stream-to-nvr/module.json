@@ -1,7 +1,7 @@
 {
   "id": "zerog-stream-to-nvr",
   "name": "Stream to NVR",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "author": "Zikeji",
   "description": "Streams your comma's cameras to UniFi Protect (or an ONVIF-compatible NVR). Needs a Docker backend at home, see the repo for setup.",
   "notes": "First release. Driver, road and wide cameras, with optional cabin audio.",

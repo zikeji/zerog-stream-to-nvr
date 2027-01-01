@@ -37,7 +37,7 @@ package = ModuleType("stream_to_nvr")
 package.__path__ = [str(EXTENSION)]
 sys.modules["stream_to_nvr"] = package
 
-from stream_to_nvr import hooks, microphone, rtsp, service, tunnel  # noqa: E402
+from stream_to_nvr import hooks, microphone, rtsp, service, stream, tunnel  # noqa: E402
 
 PASSWORD = "testpassword"
 FPS = 20
@@ -153,7 +153,34 @@ class RtspTest(unittest.TestCase):
     return file.name
 
 
-class ServiceTest(unittest.TestCase):
+class StartupTest(unittest.TestCase):
+  def test_answers_before_loading_openpilot(self):
+    code = """
+import sys
+from types import ModuleType, SimpleNamespace
+package = ModuleType("stream_to_nvr")
+package.__path__ = [sys.argv[1]]
+sys.modules["stream_to_nvr"] = package
+from stream_to_nvr import service
+context = SimpleNamespace()
+print([service.handle(event, {}, context)["status"] for event in ("startup", "tick")], [name for name in sys.modules if name.startswith("openpilot")])
+"""
+    self.assertEqual(run(sys.executable, "-c", code, str(EXTENSION)).stdout.decode().strip(), "['Starting', 'Starting'] []")
+
+  def test_starts_once_when_loaded(self):
+    context, loaded = SimpleNamespace(), threading.Event()
+    with mock.patch.object(service, "load", loaded.wait), mock.patch.object(stream, "start") as start, \
+         mock.patch.object(stream, "tick", return_value={"status": "Sending 3 streams"}) as tick:
+      self.assertEqual(service.handle("startup", {}, context)["status"], "Starting")
+      start.assert_not_called()
+      loaded.set()
+      context.loading.join()
+      self.assertEqual([service.handle("tick", {}, context)["status"] for _ in range(2)], ["Sending 3 streams"] * 2)
+      start.assert_called_once_with(context)
+      self.assertEqual(tick.call_count, 2)
+
+
+class StreamTest(unittest.TestCase):
   def setUp(self):
     FakeParams.values = {}
     self.device = SimpleNamespace(started=False, networkType="wifi", networkMetered=False, deviceType="mici")
@@ -164,20 +191,26 @@ class ServiceTest(unittest.TestCase):
     self.tunnel = SimpleNamespace(error=None, run=mock.Mock())
     self.context = SimpleNamespace(params=FakeParams(), sm=sm, server=server, tunnel=self.tunnel, secret=lambda key: PASSWORD,
                                    settings={"server": "home.example:7001", "cellular": False, "driving": False, "audio": False})
-    lease = mock.patch.object(service.camera_request, "request")
+    lease = mock.patch.object(stream.camera_request, "request")
     self.lease = lease.start()
     self.addCleanup(lease.stop)
+    self.interface = None
+    for name, value in (("get_default_route_iface", lambda: self.interface or {"wifi": "wlan0", "cell4G": "ppp0"}.get(self.device.networkType)),
+                        ("stay_on", lambda interface, config: {**config, "bound": interface})):
+      patch = mock.patch.object(stream, name, value)
+      patch.start()
+      self.addCleanup(patch.stop)
 
   def tick(self):
-    status = service.handle("tick", {}, self.context)["status"]
+    status = stream.tick(self.context)["status"]
     running = FakeParams.values.get("IsLiveStreaming", False)
     self.assertEqual(self.lease.called, running)
     return status, running
 
   def test_runs_for_a_connected_recorder(self):
     self.assertEqual(self.tick(), ("Sending 0 streams", True))
-    self.assertEqual(FakeParams.values["LivestreamEncoderBitrate"], service.BITRATE)
-    self.tunnel.run.assert_called_once_with(tunnel.tunnel_config("home.example:7001", PASSWORD, service.PORT))
+    self.assertEqual(FakeParams.values["LivestreamEncoderBitrate"], stream.BITRATE)
+    self.tunnel.run.assert_called_once_with({**tunnel.tunnel_config("home.example:7001", PASSWORD, stream.PORT), "bound": "wlan0"})
 
   def test_drives_only_when_allowed(self):
     self.device.started = self.panda.ignitionLine = True
@@ -190,12 +223,12 @@ class ServiceTest(unittest.TestCase):
     self.device.networkType, self.device.networkMetered = "cell4G", True
     self.context.settings["cellular"] = allowed
     FakeParams.values["GsmMetered"] = metered
-    with mock.patch.object(service, "network_status", lambda device: status):
+    with mock.patch.object(stream, "network_status", lambda device: status):
       return self.tick()
 
   def test_cellular_uses_a_lower_bitrate(self):
     self.assertEqual(self.on_cellular(), ("Sending 0 streams", True))
-    self.assertEqual(FakeParams.values["LivestreamEncoderBitrate"], service.CELLULAR_BITRATE)
+    self.assertEqual(FakeParams.values["LivestreamEncoderBitrate"], stream.CELLULAR_BITRATE)
 
   def test_cellular_stays_off(self):
     cases = {
@@ -226,6 +259,11 @@ class ServiceTest(unittest.TestCase):
     self.tunnel.error = "connection refused"
     self.assertEqual(self.tick(), ("connection refused", False))
 
+  def test_waits_when_the_interface_is_gone(self):
+    with mock.patch.object(stream, "stay_on", side_effect=OSError):
+      self.assertEqual(self.tick(), ("Waiting for a network", False))
+    self.tunnel.run.assert_called_once_with(None)
+
   def test_cameras_stay_off(self):
     cases = {
       "password": lambda: setattr(self.context, "secret", lambda key: None),
@@ -233,6 +271,7 @@ class ServiceTest(unittest.TestCase):
       "backend address": lambda: self.context.settings.update(server=""),
       "unmetered": lambda: setattr(self.device, "networkMetered", True),
       "Waiting for": lambda: setattr(self.device, "networkType", "none"),
+      "Waiting for a network": lambda: setattr(self, "interface", "ppp0"),
       "NVR": lambda: setattr(self.context.server, "last_request", float("-inf")),
     }
     for expected, change in cases.items():
@@ -242,6 +281,8 @@ class ServiceTest(unittest.TestCase):
         status, running = self.tick()
         self.assertIn(expected, status)
         self.assertFalse(running)
+        if expected != "NVR":
+          self.tunnel.run.assert_called_once_with(None)
 
 
 class MicrophoneTest(unittest.TestCase):
@@ -329,6 +370,14 @@ class TunnelTest(unittest.TestCase):
     for address in ("", " ", ":7000", "example.com:port", "example.com:70000"):
       with self.subTest(address), self.assertRaises(ValueError):
         tunnel.tunnel_config(address, PASSWORD, 8554)
+
+  def test_stays_on_one_interface(self):
+    config = tunnel.tunnel_config("example.com", PASSWORD, 8554)
+    self.assertEqual(tunnel.stay_on("lo", config)["transport"], {**config["transport"], "connectServerLocalIP": "127.0.0.1"})
+    self.assertNotIn("connectServerLocalIP", config["transport"])
+    for interface in ("", "missing0"):
+      with self.subTest(interface), self.assertRaises(OSError):
+        tunnel.stay_on(interface, config)
 
   def test_runs_until_told_otherwise(self):
     config = {"serveraddr": "one"}
