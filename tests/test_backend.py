@@ -2,7 +2,10 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import unittest
+from urllib.error import HTTPError
+from urllib.request import HTTPDigestAuthHandler, build_opener
 from uuid import UUID
 
 BACKEND = Path(__file__).resolve().parents[1] / "backend"
@@ -64,6 +67,61 @@ class CameraTest(unittest.TestCase):
     self.assertTrue(all("hostname: 192.0.2.9\n" in config for config in configs))
     self.assertIn("highQuality: {rtsp: /driver, width: 1280, height: 720,", configs[0])
     self.assertNotEqual(self.describe("trunk").returncode, 0)
+
+
+class SnapshotTest(unittest.TestCase):
+  SERVE = """
+    const server = {config: {name: 'CommaRoad', target: {hostname: 'video', ports: {rtsp: 8554}}, highQuality: {rtsp: '/road'}}};
+    require(process.argv[1])(server);
+    require('http').createServer(server.listen).listen(0, '127.0.0.1', function () { console.log(this.address().port); });
+  """
+
+  def serve(self, ffmpeg):
+    folder = tempfile.TemporaryDirectory()
+    self.addCleanup(folder.cleanup)
+    fake = Path(folder.name) / "ffmpeg"
+    fake.write_text(f"#!/bin/sh\n{ffmpeg}\n")
+    fake.chmod(0o755)
+    env = {"PATH": f"{folder.name}:{os.environ['PATH']}", "STREAM_PASSWORD": "abc123"}
+    command = ["node", "-e", self.SERVE, BACKEND / "snapshot.js"]
+    server = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    self.addCleanup(server.communicate)
+    self.addCleanup(server.kill)
+    self.url = f"http://127.0.0.1:{server.stdout.readline().strip()}/snapshot.png"
+    return server
+
+  def fetch(self, *login):
+    opener = build_opener()
+    if login:
+      digest = HTTPDigestAuthHandler()
+      digest.add_password("zerog-stream-to-nvr", self.url, *login)
+      opener.add_handler(digest)
+    return opener.open(self.url, timeout=10)
+
+  def test_shows_the_camera_only_to_the_nvr(self):
+    self.serve('echo "$@"')
+    with self.fetch("comma", "abc123") as picture:
+      self.assertEqual(picture.headers["Content-Type"], "image/jpeg")
+      self.assertIn(b"-i rtsp://comma:abc123@video:8554/road ", picture.read())
+    for login in ((), ("comma", "wrong"), ("admin", "abc123")):
+      with self.subTest(login):
+        with self.assertRaises(HTTPError) as refused:
+          self.fetch(*login)
+        self.assertEqual(refused.exception.code, 401)
+        refused.exception.close()
+
+  def test_a_failed_snapshot_keeps_the_password_out_of_the_log(self):
+    for ffmpeg in ("exit 1", "exit 0"):
+      with self.subTest(ffmpeg):
+        server = self.serve(ffmpeg)
+        with self.assertRaises(HTTPError) as failed:
+          self.fetch("comma", "abc123")
+        self.assertEqual(failed.exception.code, 503)
+        failed.exception.close()
+        server.kill()
+        log = server.stderr.read()
+        self.assertIn("CommaRoad snapshot failed", log)
+        self.assertNotIn("abc123", log)
 
 
 if __name__ == "__main__":
